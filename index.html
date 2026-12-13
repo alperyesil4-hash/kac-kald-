@@ -196,6 +196,8 @@ textarea{width:100%;min-height:100px;background:var(--card);border:1px solid var
 .dbtns .pri{background:#0f766e;color:#fff;border-color:#0f766e}
 .dbtns .del{margin-inline-end:auto;color:var(--out)}
 .hist{font-size:14px;margin-top:12px}
+.calbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:14px;border:1px solid #0f766e;border-radius:10px;color:var(--acc);font-weight:600;text-decoration:none}
+.calbtn:hover{background:var(--pale)}
 .hist div{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
 .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;font-size:14px;z-index:40;max-width:90vw}
 </style>
@@ -221,6 +223,7 @@ textarea{width:100%;min-height:100px;background:var(--card);border:1px solid var
     <div class="chipcats" id="fixCats"></div>
   </div>
   <p class="mute"><small>Faturalar gibi tutarı her ay değişen kalemlerde tahmini tutarı yaz; öderken gerçek tutarı girersin.</small></p>
+  <a class="calbtn" id="fixCal" hidden target="_blank" rel="noopener">📅 Takvime ekle, her ay hatırlat</a>
   <div class="dbtns"><button type="button" class="del" id="fixDel" hidden>Sil</button><button type="button" data-close>Vazgeç</button><button type="submit" class="pri">Kaydet</button></div>
 </form></div>
 
@@ -236,6 +239,7 @@ textarea{width:100%;min-height:100px;background:var(--card);border:1px solid var
     <label id="dTotalL">Başlangıç tutarı (₺)<input id="dTotal" inputmode="decimal" placeholder="İlerleme için"></label>
   </div>
   <div id="dHist" class="hist"></div>
+  <a class="calbtn" id="dCal" hidden target="_blank" rel="noopener">📅 Takvime ekle, her ay hatırlat</a>
   <div class="dbtns"><button type="button" class="del" id="dDel" hidden>Sil</button><button type="button" id="dExtra" hidden>Ara ödeme</button><button type="button" data-close>Vazgeç</button><button type="submit" class="pri">Kaydet</button></div>
 </form></div>
 
@@ -393,12 +397,24 @@ $('#fPay').addEventListener('submit',e=>{e.preventDefault();const amt=num($('#pa
   else if(p.kind==='extra'){const db=D.debts.find(x=>x.id===p.id);D.tx.push({id:uid(),type:'out',amt,cat:'Borç/Kredi',d,note:db.name+' ara ödeme',debtId:p.id,extra:true});db.remain=Math.max(0,db.remain-amt);if(db.inst>0&&db.left>0)db.left=Math.ceil(db.remain/db.inst-1e-9)}
   save();$('#ovPay').hidden=true;render();if(p.kind!=='debt')toast('Kaydedildi')});
 
+/* ---------- calendar reminders (Google Calendar, repeats monthly) ---------- */
+function calLink(title,day,amt,count,details){
+  const now=new Date();let d=new Date(now.getFullYear(),now.getMonth(),1);
+  const pick=x=>{const last=new Date(x.getFullYear(),x.getMonth()+1,0).getDate();return new Date(x.getFullYear(),x.getMonth(),Math.min(day,last))};
+  let first=pick(d);if(first<new Date(now.getFullYear(),now.getMonth(),now.getDate()))first=pick(new Date(now.getFullYear(),now.getMonth()+1,1));
+  const nx=new Date(first);nx.setDate(nx.getDate()+1);const f=x=>x.getFullYear()+pad(x.getMonth()+1)+pad(x.getDate());
+  const rule='RRULE:FREQ=MONTHLY;BYMONTHDAY='+(day>28?-1:day)+(count>0?';COUNT='+count:'');
+  const p=new URLSearchParams({action:'TEMPLATE',text:title+(amt?' · '+tl(amt):''),dates:f(first)+'/'+f(nx),recur:rule,details:details||'Kaç kaldı? uygulamasından eklendi.'});
+  return 'https://calendar.google.com/calendar/render?'+p.toString()}
+
 /* ---------- fixed items ---------- */
 let fixEdit=null;
 typSeg('#fixTyp',v=>catChips('#fixCats',v,v==='in'?'Maaş':'Fatura'));
 function openFix(f){fixEdit=f?.id||null;$('#fixTitle').textContent=f?'Sabit kalemi düzenle':'Yeni sabit kalem';$('#fixDel').hidden=!f;
   const type=f?.type||'out';setTyp('#fixTyp',type);catChips('#fixCats',type,f?.cat||(type==='in'?'Maaş':'Fatura'));
-  $('#fixName').value=f?.name||'';$('#fixAmt').value=f?fmtIn(f.amt):'';$('#fixDay').value=f?.day||'';openOv('#ovFix')}
+  $('#fixName').value=f?.name||'';$('#fixAmt').value=f?fmtIn(f.amt):'';$('#fixDay').value=f?.day||'';
+  const fc=$('#fixCal');fc.hidden=!f||f.type!=='out';if(f&&f.type==='out')fc.href=calLink(f.name+' ödemesi',f.day||1,f.amt,0,'Her ay ödenecek: '+f.name+'. Ödeyince Kaç kaldı? uygulamasında Öde\'ye bas.');
+  openOv('#ovFix')}
 $('#addFix').addEventListener('click',()=>openFix(null));
 const GUESS=[[/kira/i,'Kira'],[/elektrik|doğalgaz|dogalgaz|su faturas|internet|telefon|fatura|aidat/i,'Fatura'],[/netflix|spotify|youtube|disney|icloud|abonelik|amazon|exxen|blutv/i,'Abonelik'],[/maaş|maas/i,'Maaş'],[/okul|kurs|eğitim/i,'Eğitim'],[/kredi|taksit|kart/i,'Borç/Kredi']];
 $('#fixName').addEventListener('input',()=>{const n=$('#fixName').value,t=typOf('#fixTyp');for(const[re,c]of GUESS)if(re.test(n)&&CATS[t].some(x=>x[0]===c)){$('#fixCats').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.c===c));break}});
@@ -416,6 +432,8 @@ function openDebt(d){debtEdit=d?.id||null;$('#debtTitle').textContent=d?d.name:'
   $('#dLeft').value=d?.left>0?d.left:'';$('#dDay').value=d?.day||'';$('#dTotal').value=d?.total?fmtIn(d.total):'';
   const h=d?D.tx.filter(t=>t.debtId===d.id).sort((a,b)=>b.d.localeCompare(a.d)):[];
   $('#dHist').innerHTML=h.length?'<b>Ödemeler</b>'+h.map(t=>`<div><span>${esc(t.d.split('-').reverse().join('.'))}${t.extra?' · ara ödeme':''}</span><span>${tl(t.amt)}</span></div>`).join(''):'';
+  const dc=$('#dCal');dc.hidden=!d||!(d.remain>0.005)||!(d.inst>0);
+  if(d&&d.inst>0){const l=debtLeft(d),paid=D.tx.some(t=>t.debtId===d.id&&!t.extra&&ymOf(t.d)===todayYM());dc.href=calLink(d.name+(d.kind==='kart'?' son ödeme günü':' taksiti'),d.day||1,d.inst,d.kind==='kart'?0:(l||0),(d.kind==='kart'?'Kredi kartı son ödeme günü.':'Kredi taksiti.')+' Ödeyince Kaç kaldı? uygulamasında Öde\'ye bas.')}
   kindUI();openOv('#ovDebt')}
 $('#addDebt').addEventListener('click',()=>openDebt(null));
 function kindUI(){const kart=$('#dKind').value==='kart';
