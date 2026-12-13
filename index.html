@@ -229,11 +229,11 @@ textarea{width:100%;min-height:100px;background:var(--card);border:1px solid var
   <div class="fg">
     <label class="w">Adı<input id="dName" placeholder="İhtiyaç kredisi, kredi kartı, Ahmet'e borç…" autocomplete="off"></label>
     <label>Türü<select id="dKind"><option value="kredi">Kredi</option><option value="kart">Kredi kartı</option><option value="kisisel">Kişisel borç</option><option value="diger">Diğer</option></select></label>
-    <label>Kalan borç (₺)<input id="dRemain" inputmode="decimal" autocomplete="off"></label>
-    <label>Aylık taksit (₺)<input id="dInst" inputmode="decimal" autocomplete="off" placeholder="Yoksa boş"></label>
-    <label>Kalan taksit sayısı<input id="dLeft" inputmode="numeric" placeholder="Biliyorsan"></label>
-    <label>Taksit günü<input id="dDay" inputmode="numeric" placeholder="1–31"></label>
-    <label>Başlangıç tutarı (₺)<input id="dTotal" inputmode="decimal" placeholder="İlerleme için"></label>
+    <label><span id="dRemainT">Kalan borç (₺)</span><input id="dRemain" inputmode="decimal" autocomplete="off"></label>
+    <label><span id="dInstT">Aylık taksit (₺)</span><input id="dInst" inputmode="decimal" autocomplete="off" placeholder="Yoksa boş"></label>
+    <label id="dLeftL">Kalan taksit sayısı<input id="dLeft" inputmode="numeric" placeholder="Biliyorsan"></label>
+    <label><span id="dDayT">Taksit günü</span><input id="dDay" inputmode="numeric" placeholder="1–31"></label>
+    <label id="dTotalL">Başlangıç tutarı (₺)<input id="dTotal" inputmode="decimal" placeholder="İlerleme için"></label>
   </div>
   <div id="dHist" class="hist"></div>
   <div class="dbtns"><button type="button" class="del" id="dDel" hidden>Sil</button><button type="button" id="dExtra" hidden>Ara ödeme</button><button type="button" data-close>Vazgeç</button><button type="submit" class="pri">Kaydet</button></div>
@@ -287,7 +287,7 @@ function monthData(m){
     for(const d of D.debts){if(!(d.inst>0)||!(d.remain>0.005))continue;
       const k=monthsAhead(d,m);if(k<0)continue;
       const rest=d.remain-k*d.inst;if(rest<=0.005)continue;
-      if(!tx.some(t=>t.debtId===d.id&&!t.extra))pend.push({kind:'debt',id:d.id,type:'out',name:d.name+' taksiti',amt:Math.min(d.inst,rest),cat:'Borç/Kredi',d:dayIn(m,d.day)})}
+      if(!tx.some(t=>t.debtId===d.id&&!t.extra))pend.push({kind:'debt',id:d.id,type:'out',name:d.name+(d.kind==='kart'?' ödemesi':' taksiti'),amt:Math.min(d.inst,rest),cat:'Borç/Kredi',d:dayIn(m,d.day)})}
   }
   pend.sort((a,b)=>a.d.localeCompare(b.d));
   const pIn=pend.filter(p=>p.type==='in').reduce((a,p)=>a+p.amt,0),pOut=pend.filter(p=>p.type==='out').reduce((a,p)=>a+p.amt,0);
@@ -333,6 +333,7 @@ function renderDebts(){
   const sorted=[...D.debts].sort((a,b)=>(b.remain>0.005)-(a.remain>0.005)||b.remain-a.remain);
   $('#debts').innerHTML=sorted.length?sorted.map(d=>{const l=debtLeft(d),base=d.total>0?d.total:null,pr=base?Math.min(1,Math.max(0,1-d.remain/base)):null;
     const paid=D.tx.some(t=>t.debtId===d.id&&!t.extra&&ymOf(t.d)===todayYM());const end=l?addYM(todayYM(),l-(paid?0:1)):null;
+    if(d.kind==='kart')return`<div class="debt${d.remain>0.005?'':' done'}" data-debt="${esc(d.id)}"><div class="top"><b>${esc(d.name)}</b><span class="r">${d.remain>0.005?tl(d.remain):'Borç yok'}</span></div><div class="meta" style="margin-top:8px"><span>Kredi kartı</span>${d.inst?`<span>Ödeme tutarı ${tl(d.inst)}</span>`:''}<span>Son ödeme: her ayın ${d.day||1}'i</span></div></div>`;
     return`<div class="debt${d.remain>0.005?'':' done'}" data-debt="${esc(d.id)}"><div class="top"><b>${esc(d.name)}</b><span class="r">${d.remain>0.005?tl(d.remain):'Bitti 🎉'}</span></div>
     ${pr!=null?`<div class="prog"><i style="width:${pr*100}%"></i></div>`:''}
     <div class="meta">${d.inst?`<span>Taksit ${tl(d.inst)}</span>`:''}${l?`<span>${l} taksit kaldı</span>`:''}${end&&d.remain>0.005?`<span>Bitiş: ${ymLabel(end)}</span>`:''}${pr!=null?`<span>%${nf(0)(pr*100)} ödendi</span>`:''}</div></div>`}).join(''):'<div class="empty" style="margin-top:10px">Henüz kredi ya da borç eklemedin.</div>';
@@ -415,14 +416,23 @@ function openDebt(d){debtEdit=d?.id||null;$('#debtTitle').textContent=d?d.name:'
   $('#dLeft').value=d?.left>0?d.left:'';$('#dDay').value=d?.day||'';$('#dTotal').value=d?.total?fmtIn(d.total):'';
   const h=d?D.tx.filter(t=>t.debtId===d.id).sort((a,b)=>b.d.localeCompare(a.d)):[];
   $('#dHist').innerHTML=h.length?'<b>Ödemeler</b>'+h.map(t=>`<div><span>${esc(t.d.split('-').reverse().join('.'))}${t.extra?' · ara ödeme':''}</span><span>${tl(t.amt)}</span></div>`).join(''):'';
-  openOv('#ovDebt')}
+  kindUI();openOv('#ovDebt')}
 $('#addDebt').addEventListener('click',()=>openDebt(null));
+function kindUI(){const kart=$('#dKind').value==='kart';
+  $('#dRemainT').textContent=kart?'Toplam borç (₺)':'Kalan borç (₺)';
+  $('#dInstT').textContent=kart?'Ödeme tutarı (₺)':'Aylık taksit (₺)';
+  $('#dInst').placeholder=kart?'Bu ay ödeyeceğin':'Yoksa boş';
+  $('#dDayT').textContent=kart?'Son ödeme günü':'Taksit günü';
+  $('#dLeftL').hidden=kart;$('#dTotalL').hidden=kart;
+  if(kart&&!$('#dName').value)$('#dName').placeholder='Örn. Bonus kart, Axess';else $('#dName').placeholder="İhtiyaç kredisi, kredi kartı, Ahmet'e borç…"}
+$('#dKind').addEventListener('change',kindUI);
 $('#debts').addEventListener('click',e=>{const r=e.target.closest('[data-debt]');if(r)openDebt(D.debts.find(d=>d.id===r.dataset.debt))});
 $('#fDebt').addEventListener('submit',e=>{e.preventDefault();const name=$('#dName').value.trim(),remain=num($('#dRemain').value);
   if(!name){toast('Ad yaz');return}if(!(remain>=0)){toast('Kalan borcu gir');return}
   const inst=num($('#dInst').value),left=Math.round(num($('#dLeft').value)),day=Math.round(num($('#dDay').value)),total=num($('#dTotal').value);
   const old=D.debts.find(x=>x.id===debtEdit);
-  const d={...(old||{}),id:debtEdit||uid(),name,kind:$('#dKind').value,remain,inst:inst>0?inst:0,left:left>0?left:0,day:day>0?Math.min(31,day):1,total:total>0?total:(old?.total||remain)};
+  const kind=$('#dKind').value,kart=kind==='kart';
+  const d={...(old||{}),id:debtEdit||uid(),name,kind,remain,inst:inst>0?inst:0,left:!kart&&left>0?left:0,day:day>0?Math.min(31,day):1,total:kart?remain:(total>0?total:(old?.total||remain))};
   if(old)Object.assign(old,d);else D.debts.push(d);save();$('#ovDebt').hidden=true;render();toast('Kaydedildi')});
 $('#dDel').addEventListener('click',()=>{const b=$('#dDel');if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='Emin misin?';setTimeout(()=>{b.dataset.ok='';b.textContent='Sil'},3000);return}
   D.debts=D.debts.filter(d=>d.id!==debtEdit);D.tx.forEach(t=>{if(t.debtId===debtEdit)delete t.debtId});b.dataset.ok='';b.textContent='Sil';save();$('#ovDebt').hidden=true;render();toast('Silindi')});
